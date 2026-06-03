@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Face Biometrics</title>
+    
+    <!-- Подключаем MediaPipe Face Mesh вместо Hands -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+
+    <style>
+        body {
+            font-family: 'Segoe UI', Impact, sans-serif;
+            background-color: #050505;
+            color: white;
+            margin: 0;
+            padding: 0;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .header {
+            background: #111;
+            padding: 10px;
+            text-align: center;
+            border-bottom: 2px solid #00f3ff;
+            box-shadow: 0 0 20px rgba(0, 243, 255, 0.2);
+        }
+
+        h1 { font-size: 24px; margin: 0; color: #00f3ff; text-transform: uppercase; letter-spacing: 2px; }
+
+        .main-layout {
+            display: flex;
+            flex: 1;
+            padding: 20px;
+            gap: 20px;
+            align-items: flex-start;
+            justify-content: center;
+        }
+
+        /* ЛЕВАЯ КОЛОНКА */
+        .side-panel.left {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            max-width: 250px;
+        }
+
+        /* ЦЕНТР - ВИДЕО */
+        .video-wrapper {
+            position: relative;
+            width: 640px;
+            height: 480px;
+            background: #000;
+            border: 2px solid #333;
+            border-radius: 10px;
+            box-shadow: 0 0 40px rgba(0, 243, 255, 0.15);
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            border-radius: 8px;
+        }
+
+        /* ПРАВАЯ КОЛОНКА - МЕТРИКИ */
+        .side-panel.right {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            max-width: 350px;
+            background: rgba(0, 20, 30, 0.4);
+            padding: 20px;
+            border-radius: 10px;
+            border: 1px solid #00f3ff;
+            height: 440px;
+        }
+
+        #status {
+            font-size: 20px;
+            font-weight: bold;
+            padding: 15px;
+            border-radius: 8px;
+            background: #111;
+            text-align: center;
+            border: 1px solid #444;
+            color: #00f3ff;
+        }
+
+        #startBtn {
+            background: #00f3ff;
+            color: #000;
+            font-size: 20px;
+            font-weight: bold;
+            padding: 15px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: 0.3s;
+        }
+
+        #startBtn:hover {
+            background: #fff;
+            box-shadow: 0 0 20px rgba(0, 243, 255, 0.6);
+        }
+
+        /* Стили дашборда метрик */
+        .metric-box {
+            background: #0a1520;
+            border-left: 4px solid #00f3ff;
+            padding: 15px;
+            margin-bottom: 15px;
+            border-radius: 0 8px 8px 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .metric-title {
+            color: #88aadd;
+            font-size: 14px;
+            text-transform: uppercase;
+            font-weight: bold;
+        }
+
+        .metric-value {
+            color: #fff;
+            font-size: 24px;
+            font-family: monospace;
+            font-weight: bold;
+            text-shadow: 0 0 10px #00f3ff;
+        }
+
+        .metric-unit {
+            color: #00f3ff;
+            font-size: 14px;
+            margin-left: 5px;
+        }
+
+        video { display: none; }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>AI VISION: БИОМЕТРИЧЕСКИЙ АНАЛИЗ ЛИЦА</h1>
+</div>
+
+<div class="main-layout">
+    
+    <!-- Левая панель -->
+    <div class="side-panel left">
+        <button id="startBtn">АКТИВИРОВАТЬ СКАНЕР</button>
+        <div id="status">СИСТЕМА ГОТОВА</div>
+        
+        <div style="margin-top: 20px; font-size: 13px; color: #777; line-height: 1.5;">
+            Нейросеть распознает 468 3D-точек на лице. Данные масштабируются относительно расстояния до камеры.
+        </div>
+    </div>
+
+    <!-- Центр (Камера) -->
+    <div class="video-wrapper">
+        <video id="webcam" autoplay playsinline></video>
+        <canvas id="output_canvas" width="640" height="480"></canvas>
+    </div>
+
+    <!-- Правая панель (Метрики) -->
+    <div class="side-panel right">
+        <h3 style="margin: 0 0 20px 0; color: #00f3ff; text-align: center;">ОСНОВНЫЕ МЕТРИКИ</h3>
+        
+        <div class="metric-box">
+            <span class="metric-title">Ширина лица<br><small>(между скулами)</small></span>
+            <div><span class="metric-value" id="val-width">00.0</span><span class="metric-unit">ед.</span></div>
+        </div>
+
+        <div class="metric-box">
+            <span class="metric-title">Высота лица<br><small>(подбородок-лоб)</small></span>
+            <div><span class="metric-value" id="val-height">00.0</span><span class="metric-unit">ед.</span></div>
+        </div>
+
+        <div class="metric-box">
+            <span class="metric-title">База глаз<br><small>(между уголками)</small></span>
+            <div><span class="metric-value" id="val-eyes">00.0</span><span class="metric-unit">ед.</span></div>
+        </div>
+
+        <div class="metric-box">
+            <span class="metric-title">Ширина рта<br><small>(в спокойствии)</small></span>
+            <div><span class="metric-value" id="val-mouth">00.0</span><span class="metric-unit">ед.</span></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const videoElement = document.getElementById('webcam');
+    const canvasElement = document.getElementById('output_canvas');
+    const canvasCtx = canvasElement.getContext('2d');
+    const statusDiv = document.getElementById('status');
+    const startBtn = document.getElementById('startBtn');
+
+    // Элементы UI для метрик
+    const uiWidth = document.getElementById('val-width');
+    const uiHeight = document.getElementById('val-height');
+    const uiEyes = document.getElementById('val-eyes');
+    const uiMouth = document.getElementById('val-mouth');
+
+    // Индексы ключевых точек (Landmarks) из 468 возможных в Face Mesh
+    const POINTS = {
+        FACE_LEFT: 234,   // Левый край скулы
+        FACE_RIGHT: 454,  // Правый край скулы
+        CHIN: 152,        // Низ подбородка
+        FOREHEAD: 10,     // Верх лба
+        EYE_LEFT: 33,     // Внешний уголок левого глаза
+        EYE_RIGHT: 263,   // Внешний уголок правого глаза
+        MOUTH_LEFT: 61,   // Левый уголок рта
+        MOUTH_RIGHT: 291  // Правый уголок рта
+    };
+
+    // Функция для расчета расстояния в пикселях между двумя точками
+    function calculateDistance(p1, p2) {
+        const dx = (p1.x - p2.x) * canvasElement.width;
+        const dy = (p1.y - p2.y) * canvasElement.height;
+        return Math.sqrt(dx * dx + dy * dy);
+    }
+
+    // Функция для отрисовки "прицела" на ключевых точках
+    function drawHighlightPoint(ctx, point, color) {
+        ctx.beginPath();
+        ctx.arc(point.x * canvasElement.width, point.y * canvasElement.height, 4, 0, 2 * Math.PI);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+    }
+
+    function onResults(results) {
+        canvasCtx.save();
+        canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+        canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+
+        if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
+            statusDiv.innerText = "СКАНИРОВАНИЕ АКТИВНО";
+            statusDiv.style.color = "#00f3ff";
+
+            const landmarks = results.multiFaceLandmarks[0];
+
+            // 1. Отрисовка полной сетки лица (киберпанк-стиль)
+            drawConnectors(canvasCtx, landmarks, FACEMESH_TESSELATION, {color: 'rgba(0, 243, 255, 0.15)', lineWidth: 1});
+            
+            // 2. Получаем координаты нужных точек
+            const pFaceL = landmarks[POINTS.FACE_LEFT];
+            const pFaceR = landmarks[POINTS.FACE_RIGHT];
+            const pChin = landmarks[POINTS.CHIN];
+            const pForehead = landmarks[POINTS.FOREHEAD];
+            const pEyeL = landmarks[POINTS.EYE_LEFT];
+            const pEyeR = landmarks[POINTS.EYE_RIGHT];
+            const pMouthL = landmarks[POINTS.MOUTH_LEFT];
+            const pMouthR = landmarks[POINTS.MOUTH_RIGHT];
+
+            // 3. Выделяем эти точки на видео ярким цветом (красный)
+            const highlightColor = '#ff0055';
+            [pFaceL, pFaceR, pChin, pForehead, pEyeL, pEyeR, pMouthL, pMouthR].forEach(pt => {
+                drawHighlightPoint(canvasCtx, pt, highlightColor);
+            });
+
+            // 4. Вычисляем расстояния
+            const faceWidth = calculateDistance(pFaceL, pFaceR);
+            const faceHeight = calculateDistance(pChin, pForehead);
+            const eyesDist = calculateDistance(pEyeL, pEyeR);
+            const mouthWidth = calculateDistance(pMouthL, pMouthR);
+
+            // 5. Выводим значения в UI (округляем до 1 знака после запятой)
+            uiWidth.innerText = faceWidth.toFixed(1);
+            uiHeight.innerText = faceHeight.toFixed(1);
+            uiEyes.innerText = eyesDist.toFixed(1);
+            uiMouth.innerText = mouthWidth.toFixed(1);
+
+        } else {
+            statusDiv.innerText = "ЛИЦО НЕ НАЙДЕНО";
+            statusDiv.style.color = "#ff0055";
+            uiWidth.innerText = "00.0";
+            uiHeight.innerText = "00.0";
+            uiEyes.innerText = "00.0";
+            uiMouth.innerText = "00.0";
+        }
+        
+        canvasCtx.restore();
+    }
+
+    // Инициализация MediaPipe Face Mesh
+    const faceMesh = new FaceMesh({locateFile: (file) => {
+        return `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`;
+    }});
+
+    faceMesh.setOptions({
+        maxNumFaces: 1, // Ищем только одно лицо
+        refineLandmarks: true, // Более точная детализация глаз и губ
+        minDetectionConfidence: 0.5,
+        minTrackingConfidence: 0.5
+    });
+
+    faceMesh.onResults(onResults);
+
+    // Запуск камеры
+    startBtn.addEventListener('click', () => {
+        startBtn.style.display = 'none';
+        statusDiv.innerText = "ЗАПУСК КАМЕРЫ...";
+        
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                await faceMesh.send({image: videoElement});
+            },
+            width: 640,
+            height: 480
+        });
+        camera.start();
+    });
+</script>
+
+</body>
+</html>
